@@ -1,2 +1,2 @@
 # project4-jenkins-cicd
-AWS Jenkins CI/CD portfolio project
+Automatic Jenkins CI/CD test
