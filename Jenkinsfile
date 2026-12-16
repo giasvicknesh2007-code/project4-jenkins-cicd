@@ -2,35 +2,71 @@
 pipeline {
     agent any
 
+    environment {
+        AWS_REGION = 'ap-south-1'
+        AWS_ACCOUNT_ID = '531210885636'
+        ECR_REPO = 'vicky-cloud-app'
+        ECR_URI = "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/${ECR_REPO}"
+        APP_NAME = 'vicky-cloud-app'
+    }
+
     stages {
         stage('Checkout') {
             steps {
-                echo 'GitHub source code checkout stage'
+                checkout scm
             }
         }
 
-        stage('Build') {
+        stage('Build Docker Image') {
             steps {
-                echo 'Building application...'
+                sh 'docker build -t ${ECR_URI}:${BUILD_NUMBER} .'
             }
         }
 
-        stage('Test') {
+        stage('Login to ECR') {
             steps {
-                echo 'Running application tests...'
+                sh '''
+                    aws ecr get-login-password --region $AWS_REGION |
+                    docker login --username AWS --password-stdin \
+                    ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com
+                '''
             }
         }
 
-        stage('Deploy') {
+        stage('Push to ECR') {
             steps {
-                echo 'Deployment stage ready'
+                sh '''
+                    docker push ${ECR_URI}:${BUILD_NUMBER}
+                    docker tag ${ECR_URI}:${BUILD_NUMBER} ${ECR_URI}:latest
+                    docker push ${ECR_URI}:latest
+                '''
+            }
+        }
+
+        stage('Deploy Application') {
+            steps {
+                sh '''
+                    docker pull ${ECR_URI}:latest
+                    docker rm -f ${APP_NAME} || true
+                    docker run -d --restart unless-stopped \
+                    --name ${APP_NAME} -p 8081:80 ${ECR_URI}:latest
+                '''
+            }
+        }
+
+        stage('Verify Deployment') {
+            steps {
+                sh 'curl -f http://localhost:8081'
             }
         }
     }
 
     post {
         success {
-            echo 'GitHub Jenkins CI/CD SUCCESS!'
+            echo 'SUCCESS: Jenkins CI/CD deployment completed!'
+        }
+        failure {
+            echo 'Pipeline failed. Check Console Output.'
         }
     }
 }
